@@ -48,10 +48,36 @@ impl Paste {
     pub fn is_expired(&self, now: i64) -> bool {
         self.expire_at.is_some_and(|at| at <= now)
     }
+}
+
+/// What the server needs to know about a stored paste without its ciphertext.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PasteHeader {
+    pub adata: Value,
+    /// Unix timestamp (seconds); `None` never expires.
+    pub expire_at: Option<i64>,
+}
+
+impl PasteHeader {
+    pub fn discussion(&self) -> bool {
+        flag(&self.adata, 2)
+    }
+
+    pub fn burn_after_reading(&self) -> bool {
+        flag(&self.adata, 3)
+    }
+
+    pub fn is_expired(&self, now: i64) -> bool {
+        self.expire_at.is_some_and(|at| at <= now)
+    }
 
     pub fn iterations(&self) -> Option<u64> {
-        self.adata.get(0)?.get(2)?.as_u64()
+        iterations(&self.adata)
     }
+}
+
+fn iterations(adata: &Value) -> Option<u64> {
+    adata.get(0)?.get(2)?.as_u64()
 }
 
 fn flag(adata: &Value, index: usize) -> bool {

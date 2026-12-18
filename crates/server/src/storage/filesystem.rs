@@ -18,7 +18,7 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
 use super::{EnvelopeRef, Storage, StorageError, StorageResult};
-use crate::model::{Comment, Paste, generate_id, is_valid_id};
+use crate::model::{Comment, Paste, PasteHeader, generate_id, is_valid_id};
 
 const PASTE_EXT: &str = ".json";
 const DISCUSSION_EXT: &str = ".discussion";
@@ -54,6 +54,13 @@ struct Record<M> {
     adata: Value,
     ct: String,
     meta: M,
+}
+
+/// Adata and metadata only: serde skips the ciphertext without allocating it.
+#[derive(Deserialize)]
+struct HeaderRecord {
+    adata: Value,
+    meta: PasteMeta,
 }
 
 /// Only the metadata, so the purge does not allocate the ciphertext.
@@ -180,8 +187,17 @@ impl Storage for FilesystemStorage {
         write_new(&self.paste_path(&paste.id), &serde_json::to_vec(&record)?).await
     }
 
-    async fn get_paste(&self, id: &str) -> StorageResult<Option<Paste>> {
-        Self::read_paste_file(&self.paste_path(id), id).await
+    async fn paste_header(&self, id: &str) -> StorageResult<Option<PasteHeader>> {
+        let bytes = match tokio::fs::read(self.paste_path(id)).await {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let record: HeaderRecord = serde_json::from_slice(&bytes)?;
+        Ok(Some(PasteHeader {
+            adata: record.adata,
+            expire_at: record.meta.expire_date,
+        }))
     }
 
     async fn read_paste(&self, id: &str) -> StorageResult<Option<(Paste, Vec<Comment>)>> {

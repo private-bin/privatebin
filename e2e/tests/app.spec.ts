@@ -422,3 +422,19 @@ test('comments costlier to decrypt than the paste are skipped', async ({ page, b
   await expect(reader.getByText('0 comments')).toBeVisible();
   expect(Date.now() - started).toBeLessThan(5_000);
 });
+
+test('posting a comment does not download the paste again', async ({ page }) => {
+  await createPaste(page, { text: 'one request', discussion: true });
+  await page.getByRole('button', { name: 'Open paste' }).click();
+  await expect(page.getByText('0 comments')).toBeVisible();
+  const requests: string[] = [];
+  page.on('request', (r) => {
+    if (r.resourceType() === 'fetch') requests.push(r.method());
+  });
+  await page.fill('#nick', 'an');
+  await page.fill('#comment', 'local insert');
+  await page.getByRole('button', { name: 'Post comment' }).click();
+  await expect(page.locator('.comment', { hasText: 'local insert' })).toContainText('an');
+  await expect(page.getByText('1 comment ·')).toBeVisible();
+  expect(requests).toEqual(['POST']);
+});

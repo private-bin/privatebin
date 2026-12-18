@@ -231,7 +231,7 @@ async function renderPaste(paste: PasteRecord, key: Uint8Array, password: string
   );
   if (burn === 1) setLeaveGuard(() => BURNED_LEAVE_MESSAGE);
 
-  if (discussion === 1) await renderDiscussion(discussionSlot, paste, key, password);
+  if (discussion === 1) renderDiscussion(discussionSlot, paste, key, password, await decryptComments(paste, key, password));
 }
 
 // ---------------- Discussion ----------------
@@ -284,8 +284,7 @@ interface DiscussionState {
   nickname?: string;
 }
 
-async function renderDiscussion(slot: HTMLElement, paste: PasteRecord, key: Uint8Array, password: string, state: DiscussionState = {}): Promise<void> {
-  const comments = await decryptComments(paste, key, password);
+function renderDiscussion(slot: HTMLElement, paste: PasteRecord, key: Uint8Array, password: string, comments: DecryptedComment[], state: DiscussionState = {}): void {
   const byParent = new Map<string, DecryptedComment[]>();
   const ids = new Set(comments.map((c) => c.id));
   for (const c of comments) {
@@ -386,11 +385,11 @@ async function renderDiscussion(slot: HTMLElement, paste: PasteRecord, key: Uint
     const text = body.value;
     if (!text.trim()) return body.focus();
     setBusy(true);
+    const parentid = replyTo?.id ?? paste.id;
+    const message: CommentMessage = { comment: text };
+    if (nickname.value.trim()) message.nickname = nickname.value.trim();
     let created: { id: string };
     try {
-      const parentid = replyTo?.id ?? paste.id;
-      const message: CommentMessage = { comment: text };
-      if (nickname.value.trim()) message.nickname = nickname.value.trim();
       const { ct, adata } = await encryptComment(key, password, message, paste.id, parentid);
       created = await postComment({ v: 2, adata, ct, pasteid: paste.id, parentid });
     } catch (err) {
@@ -398,16 +397,8 @@ async function renderDiscussion(slot: HTMLElement, paste: PasteRecord, key: Uint
       showFormError(err instanceof ApiError ? err.message : 'Could not post the comment.');
       return;
     }
-    try {
-      const fresh = await getPaste(paste.id);
-      await renderDiscussion(slot, fresh, key, password, { highlight: created.id, nickname: nickname.value });
-    } catch {
-      body.value = '';
-      setReply(null);
-      setBusy(false);
-      showFormError('Your comment was posted, but the discussion could not be refreshed. Reload the page to see it.');
-      return;
-    }
+    const own: DecryptedComment = { id: created.id, parentid, created: Math.floor(Date.now() / 1000), nickname: message.nickname ?? '', text };
+    renderDiscussion(slot, paste, key, password, [...comments, own], { highlight: created.id, nickname: nickname.value });
     const posted = document.getElementById(`comment-${created.id}`);
     posted?.focus({ preventScroll: true });
     posted?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });

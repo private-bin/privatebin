@@ -13,7 +13,7 @@ pub use filesystem::FilesystemStorage;
 pub use sqlite::SqliteStorage;
 
 use crate::config::{StorageBackend, StorageConfig};
-use crate::model::{Comment, Paste};
+use crate::model::{Comment, Paste, PasteHeader};
 
 #[derive(Debug)]
 pub enum StorageError {
@@ -53,8 +53,9 @@ pub trait Storage: Send + Sync + 'static {
     /// Stores a new paste; fails with [`StorageError::AlreadyExists`] if the id is taken.
     async fn create_paste(&self, paste: &Paste) -> StorageResult<()>;
 
-    /// Returns a paste without side effects (no burn), without comments.
-    async fn get_paste(&self, id: &str) -> StorageResult<Option<Paste>>;
+    /// Returns a paste's adata and expiry without side effects (no burn),
+    /// without reading its ciphertext into memory.
+    async fn paste_header(&self, id: &str) -> StorageResult<Option<PasteHeader>>;
 
     /// Reads a paste and its comments (sorted by creation time). A
     /// burn-after-reading paste is deleted atomically: concurrent readers can

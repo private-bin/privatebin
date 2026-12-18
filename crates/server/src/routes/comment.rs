@@ -33,7 +33,7 @@ pub async fn create(
     // reported as invalid data.
     let paste = state
         .storage
-        .get_paste(&new.paste_id)
+        .paste_header(&new.paste_id)
         .await
         .map_err(storage_error)?
         .filter(|p| !p.is_expired(now))

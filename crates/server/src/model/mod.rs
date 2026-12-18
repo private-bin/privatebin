@@ -7,6 +7,7 @@ mod token;
 
 pub use id::{generate_id, is_valid_id};
 pub use paste::{
-    Comment, NewComment, NewPaste, Paste, ValidationLimits, validate_comment, validate_paste,
+    Comment, NewComment, NewPaste, Paste, PasteHeader, ValidationLimits, validate_comment,
+    validate_paste,
 };
 pub use token::{delete_token, verify_delete_token};

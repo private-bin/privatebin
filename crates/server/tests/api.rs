@@ -319,8 +319,22 @@ async fn expiry(backend: StorageBackend) {
     // The purge removes the remaining expired paste without a read.
     h.advance(604_800);
     assert_eq!(purge::run_once(&h.state).await, 1);
-    assert!(h.state.storage.get_paste(&unknown).await.unwrap().is_none());
-    assert!(h.state.storage.get_paste(&never).await.unwrap().is_some());
+    assert!(
+        h.state
+            .storage
+            .paste_header(&unknown)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        h.state
+            .storage
+            .paste_header(&never)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 async fn comments(backend: StorageBackend) {
@@ -662,7 +676,7 @@ async fn in_memory_sqlite_works() {
     let storage = SqliteStorage::in_memory().await.unwrap();
     assert!(
         storage
-            .get_paste("0123456789abcdef")
+            .paste_header("0123456789abcdef")
             .await
             .unwrap()
             .is_none()

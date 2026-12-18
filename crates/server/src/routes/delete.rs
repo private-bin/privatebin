@@ -9,7 +9,7 @@ pub async fn delete(state: &AppState, id: &str, token: &str) -> Result<Value, Ap
     if !is_valid_id(id) {
         return Err(ApiError::InvalidPasteId);
     }
-    let paste = state.storage.get_paste(id).await.map_err(|e| {
+    let paste = state.storage.paste_header(id).await.map_err(|e| {
         tracing::error!(error = %e, "failed to read paste");
         ApiError::PasteNotFound
     })?;

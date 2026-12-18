@@ -10,7 +10,7 @@ use sqlx::sqlite::{
 };
 
 use super::{Envelope, EnvelopeRef, Storage, StorageError, StorageResult};
-use crate::model::{Comment, Paste};
+use crate::model::{Comment, Paste, PasteHeader};
 
 impl From<sqlx::Error> for StorageError {
     fn from(e: sqlx::Error) -> Self {
@@ -92,12 +92,14 @@ fn paste_from_row(id: &str, row: &SqliteRow) -> StorageResult<Paste> {
 impl Storage for SqliteStorage {
     async fn create_paste(&self, paste: &Paste) -> StorageResult<()> {
         let data = serde_json::to_vec(&EnvelopeRef::new(&paste.adata, &paste.ct))?;
+        let adata = serde_json::to_string(&paste.adata)?;
         sqlx::query(
-            "INSERT INTO pastes (id, data, expire_at, burn, discussion, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO pastes (id, data, adata, expire_at, burn, discussion, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&paste.id)
         .bind(data)
+        .bind(adata)
         .bind(paste.expire_at)
         .bind(paste.burn_after_reading())
         .bind(paste.discussion())
@@ -107,20 +109,30 @@ impl Storage for SqliteStorage {
         Ok(())
     }
 
-    async fn get_paste(&self, id: &str) -> StorageResult<Option<Paste>> {
-        sqlx::query("SELECT data, expire_at, created_at FROM pastes WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|row| paste_from_row(id, &row))
-            .transpose()
+    async fn paste_header(&self, id: &str) -> StorageResult<Option<PasteHeader>> {
+        let Some(row) = sqlx::query(
+            "SELECT COALESCE(adata, json_extract(CAST(data AS TEXT), '$.adata')) AS adata, \
+             expire_at FROM pastes WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let adata: String = row.try_get("adata")?;
+        Ok(Some(PasteHeader {
+            adata: serde_json::from_str(&adata)?,
+            expire_at: row.try_get("expire_at")?,
+        }))
     }
 
     async fn read_paste(&self, id: &str) -> StorageResult<Option<(Paste, Vec<Comment>)>> {
-        let Some(row) = sqlx::query("SELECT burn FROM pastes WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
+        let Some(row) =
+            sqlx::query("SELECT burn, data, expire_at, created_at FROM pastes WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
         else {
             return Ok(None);
         };
@@ -138,9 +150,7 @@ impl Storage for SqliteStorage {
             .transpose();
         }
 
-        let Some(paste) = self.get_paste(id).await? else {
-            return Ok(None);
-        };
+        let paste = paste_from_row(id, &row)?;
         let rows = sqlx::query(
             "SELECT id, parent_id, data, created_at FROM comments \
              WHERE paste_id = ? ORDER BY created_at, rowid",
@@ -214,5 +224,48 @@ impl Storage for SqliteStorage {
                 .execute(&self.pool)
                 .await?;
         Ok(result.rows_affected())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn header_falls_back_to_the_stored_envelope() {
+        let storage = SqliteStorage::in_memory().await.unwrap();
+        let adata = json!([
+            ["aXY=", "c2FsdA==", 100000, 256, 128, "aes", "gcm", "zlib"],
+            "plaintext",
+            1,
+            0
+        ]);
+        let paste = Paste {
+            id: "0123456789abcdef".into(),
+            adata: adata.clone(),
+            ct: "eA==".into(),
+            created: 1,
+            expire_at: Some(10),
+        };
+        storage.create_paste(&paste).await.unwrap();
+        let expected = PasteHeader {
+            adata,
+            expire_at: Some(10),
+        };
+        assert_eq!(
+            storage.paste_header(&paste.id).await.unwrap(),
+            Some(expected.clone())
+        );
+
+        sqlx::query("UPDATE pastes SET adata = NULL")
+            .execute(&storage.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            storage.paste_header(&paste.id).await.unwrap(),
+            Some(expected)
+        );
     }
 }

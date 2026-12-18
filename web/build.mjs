@@ -1,8 +1,9 @@
 // Bundles the frontend into web/dist, which the Rust server embeds at compile time.
 import * as esbuild from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 const watch = process.argv.includes('--watch');
 rmSync('dist', { recursive: true, force: true });
@@ -60,9 +61,32 @@ function writeIndex(results) {
   writeFileSync('dist/index.html', html);
 }
 
+const COMPRESSIBLE = /\.(js|css|svg|txt|json|webmanifest)$/;
+
+function precompress(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      precompress(path);
+      continue;
+    }
+    if (!COMPRESSIBLE.test(entry.name)) continue;
+    const data = readFileSync(path);
+    if (data.length < 1024) continue;
+    const variants = {
+      br: brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
+      gz: gzipSync(data, { level: 9 }),
+    };
+    for (const [ext, compressed] of Object.entries(variants)) {
+      if (compressed.length < data.length * 0.9) writeFileSync(`${path}.${ext}`, compressed);
+    }
+  }
+}
+
 if (watch) {
   cpSync('index.html', 'dist/index.html');
   for (const options of builds) await (await esbuild.context(options)).watch();
 } else {
   writeIndex(await Promise.all(builds.map((options) => esbuild.build(options))));
+  precompress('dist');
 }
