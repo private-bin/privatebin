@@ -1,7 +1,7 @@
 services:
   privatebin:
     # Published by .github/workflows/release.yml for linux/amd64 and linux/arm64.
-    # Tags: latest, 0.1 (follows 0.1.x patch releases), 0.1.0 (exact).
+    # Tags: latest, 0.2 (follows 0.2.x patch releases), 0.2.0 (exact).
     image: ghcr.io/private-bin/privatebin:latest
     restart: unless-stopped
     ports:

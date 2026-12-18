@@ -144,8 +144,13 @@ docker compose pull && docker compose up -d
 ```
 
 `latest` follows every release. To control upgrades, pin a version in
-`docker-compose.yml`: `:0.1` gets patch releases only, `:0.1.0` is exact.
+`docker-compose.yml`: `:0.2` gets patch releases only, `:0.2.0` is exact.
 Releases are listed on the [releases page](https://github.com/private-bin/privatebin/releases).
+
+**Upgrading from 0.1 to 0.2.** `TRAFFIC__TRUSTED_PROXIES` now defaults to
+loopback only. The compose file already sets it; if you run the image another
+way behind a proxy, set it to your proxy's address, or all users share one rate
+limit. The SQLite database is migrated automatically on first start.
 
 **Backup and restore**
 
