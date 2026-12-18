@@ -85,6 +85,8 @@ test('a generated password is shown once and opens the paste', async ({ page, br
 
   await page.getByRole('button', { name: /Encrypt & create link/ }).click();
   await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.secret-value')).not.toContainText(generated);
+  await page.getByRole('button', { name: 'Show password' }).click();
   await expect(page.locator('.secret-value')).toHaveText(generated);
   const url = (await page.locator('.share-url').innerText()).replace(/\s/g, '');
   expect(url).not.toContain(generated);
@@ -437,4 +439,50 @@ test('posting a comment does not download the paste again', async ({ page }) => 
   await expect(page.locator('.comment', { hasText: 'local insert' })).toContainText('an');
   await expect(page.getByText('1 comment ·')).toBeVisible();
   expect(requests).toEqual(['POST']);
+});
+
+test('clicking an option card label flips its switch', async ({ page }) => {
+  await page.goto('/');
+  const burn = page.getByRole('switch', { name: 'Burn after reading' });
+  await expect(burn).toHaveAttribute('aria-checked', 'false');
+  await page.getByText('Deleted the first time it is opened.').click();
+  await expect(burn).toHaveAttribute('aria-checked', 'true');
+  await page.getByText('Not available with burn after reading.').click();
+  await expect(page.getByRole('switch', { name: 'Open discussion' })).toHaveAttribute('aria-checked', 'false');
+  await page.getByText('Burn after reading', { exact: true }).click();
+  await expect(burn).toHaveAttribute('aria-checked', 'false');
+});
+
+test('long code lines can be wrapped, and Copy confirms on the button', async ({ page }) => {
+  await createPaste(page, { text: `const long = "${'x'.repeat(400)}";\nconst b = 2;`, format: 'Code' });
+  await page.getByRole('button', { name: 'Open paste' }).click();
+  const scroll = page.locator('.content__scroll');
+  const overflowing = () => scroll.evaluate((el) => el.scrollWidth > el.clientWidth);
+  expect(await overflowing()).toBe(true);
+  await page.getByRole('button', { name: 'Wrap lines' }).click();
+  await expect(page.getByRole('button', { name: 'Wrap lines' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await overflowing()).toBe(false);
+  await page.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+});
+
+test('an empty discussion invites the first comment', async ({ page }) => {
+  await createPaste(page, { text: 'quiet', discussion: true });
+  await page.getByRole('button', { name: 'Open paste' }).click();
+  await expect(page.getByText('No comments yet. Start the discussion below.')).toBeVisible();
+});
+
+test('a QR code that cannot load is reported', async ({ page }) => {
+  await createPaste(page, { text: 'offline qr' });
+  await page.route(/\/assets\/chunks\/qrcode-/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'throw new Error("offline");' }));
+  await page.getByRole('button', { name: 'Show QR code' }).click();
+  await expect(page.locator('.toast')).toContainText('Could not load the QR code.');
+  await expect(page.getByRole('button', { name: 'Show QR code' })).toBeVisible();
+});
+
+test('a large attachment shows how much of the limit it uses', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.size-note')).toBeHidden();
+  await page.setInputFiles('input[type=file]', { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(6 * 1024 * 1024) });
+  await expect(page.locator('.size-note')).toContainText('of 10 MiB before compression');
 });

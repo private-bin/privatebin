@@ -3,11 +3,12 @@ import { ApiError, baseUrl, createPaste } from '../api';
 import { base58Encode } from '../base58';
 import { config, expireLabel } from '../config';
 import { encryptPaste, generatePassword, randomBytes } from '../crypto';
-import { clear, h } from '../dom';
+import { clear, h, toast } from '../dom';
 import { formatBytes, formatMiB } from '../format';
 import { icon } from '../icons';
 import { renderContent } from '../render';
 import { showCreated } from './created';
+import { isSecureEnough, showInsecure } from './gates';
 import { mountPage, setLeaveGuard } from './layout';
 
 export interface CreateInit {
@@ -60,7 +61,22 @@ function switchButton(labelId: string, checked: boolean): HTMLButtonElement {
   return h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(checked), 'aria-labelledby': labelId });
 }
 
+function toggleCard(card: HTMLElement, toggle: HTMLButtonElement): HTMLElement {
+  card.addEventListener('click', (e) => {
+    if (e.target instanceof Node && toggle.contains(e.target)) return;
+    if (!toggle.disabled) toggle.click();
+  });
+  return card;
+}
+
+function oneFile(files: FileList | undefined | null): File | null {
+  const file = files?.[0] ?? null;
+  if (file && files!.length > 1) toast(`Only one attachment per paste: attached “${file.name}”.`);
+  return file;
+}
+
 export function showCreate(init: CreateInit = {}): void {
+  if (!isSecureEnough()) return showInsecure();
   const state = {
     tab: 'write' as 'write' | 'preview',
     formatter: FORMATS.some((f) => f.value === init.formatter) ? init.formatter! : config.defaultFormatter,
@@ -168,9 +184,27 @@ export function showCreate(init: CreateInit = {}): void {
       showError(`“${file.name}” is ${formatBytes(file.size)}. Pastes are limited to ${formatMiB(config.sizeLimit)}, including attachments.`);
     }
     paintDropzone();
+    paintSize();
   }
 
-  fileInput.addEventListener('change', () => setFile(fileInput.files?.[0] ?? null));
+  const sizeNote = h('p', { class: 'size-note', 'aria-live': 'polite', hidden: true });
+  let sizeTimer: number | undefined;
+  function paintSize(): void {
+    window.clearTimeout(sizeTimer);
+    sizeTimer = undefined;
+    const estimate = textarea.value.length + Math.ceil(((state.file?.size ?? 0) * 4) / 3);
+    const over = estimate > config.sizeLimit;
+    sizeNote.hidden = estimate < config.sizeLimit / 2;
+    sizeNote.classList.toggle('size-note--over', over);
+    sizeNote.textContent = over
+      ? `About ${formatMiB(estimate)} before compression: over the ${formatMiB(config.sizeLimit)} limit unless the text compresses well.`
+      : `About ${formatMiB(estimate)} of ${formatMiB(config.sizeLimit)} before compression.`;
+  }
+  textarea.addEventListener('input', () => {
+    if (sizeTimer === undefined) sizeTimer = window.setTimeout(paintSize, 250);
+  });
+
+  fileInput.addEventListener('change', () => setFile(oneFile(fileInput.files)));
 
   // ---- Options ----
   const expire = h(
@@ -212,10 +246,8 @@ export function showCreate(init: CreateInit = {}): void {
   const burnSwitch = switchButton('burn-label', state.burn);
   const discussionSwitch = switchButton('disc-label', false);
   const discussionHint = h('span', { class: 'option__hint' });
-  const discussionCard = h(
-    'div',
-    { class: 'option option--toggle' },
-    h('div', { class: 'stack-xs' }, h('span', { id: 'disc-label', class: 'label' }, 'Open discussion'), discussionHint),
+  const discussionCard = toggleCard(
+    h('div', { class: 'option option--toggle' }, h('div', { class: 'stack-xs' }, h('span', { id: 'disc-label', class: 'label' }, 'Open discussion'), discussionHint), discussionSwitch),
     discussionSwitch,
   );
 
@@ -303,7 +335,7 @@ export function showCreate(init: CreateInit = {}): void {
       state.busy = false;
       submit.removeAttribute('aria-busy');
       submit.replaceChildren(icon('lock', 18, 2), 'Encrypt & create link');
-      showError(err instanceof ApiError ? err.message : 'Encryption failed in this browser. Make sure the page is served over HTTPS.');
+      showError(err instanceof ApiError ? err.message : 'Could not encrypt this paste in this browser. The attachment may be too large for it.');
     }
   }
 
@@ -326,6 +358,7 @@ export function showCreate(init: CreateInit = {}): void {
     textarea,
     preview,
     config.fileUpload ? [fileInput, dropzone] : null,
+    sizeNote,
   );
 
   if (config.fileUpload) {
@@ -344,7 +377,7 @@ export function showCreate(init: CreateInit = {}): void {
       if (depth === 0) dropzone.classList.remove('dropzone--active');
     });
     editor.addEventListener('drop', (e) => {
-      const file = e.dataTransfer?.files?.[0];
+      const file = oneFile(e.dataTransfer?.files);
       depth = 0;
       dropzone.classList.remove('dropzone--active');
       if (!file) return;
@@ -353,11 +386,10 @@ export function showCreate(init: CreateInit = {}): void {
     });
     textarea.addEventListener('paste', (e) => {
       const data = e.clipboardData;
-      const file = data?.files?.[0];
       const richText = data?.types.includes('text/html') && data.getData('text/plain').trim() !== '';
-      if (file && !richText) {
+      if (data?.files.length && !richText) {
         e.preventDefault();
-        setFile(file);
+        setFile(oneFile(data.files));
       }
     });
     paintDropzone();
@@ -376,10 +408,13 @@ export function showCreate(init: CreateInit = {}): void {
           h('div', { class: 'input-group' }, password, h('div', { class: 'input-group__actions' }, reveal, generate)),
         )
       : null,
-    h(
-      'div',
-      { class: 'option option--toggle' },
-      h('div', { class: 'stack-xs' }, h('span', { id: 'burn-label', class: 'label' }, 'Burn after reading'), h('span', { class: 'option__hint' }, 'Deleted the first time it is opened.')),
+    toggleCard(
+      h(
+        'div',
+        { class: 'option option--toggle' },
+        h('div', { class: 'stack-xs' }, h('span', { id: 'burn-label', class: 'label' }, 'Burn after reading'), h('span', { class: 'option__hint' }, 'Deleted the first time it is opened.')),
+        burnSwitch,
+      ),
       burnSwitch,
     ),
     config.discussion ? discussionCard : null,
@@ -417,6 +452,7 @@ export function showCreate(init: CreateInit = {}): void {
       h('div', { class: 'row' }, h('span', { class: 'kbd hide-sm' }, isMac ? '⌘ + Enter' : 'Ctrl + Enter'), submit),
     ),
   ]);
+  paintSize();
   setLeaveGuard(() => (textarea.value.trim() || state.file ? 'Discard this paste? What you wrote has not been saved.' : null));
   textarea.focus();
 }

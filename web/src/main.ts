@@ -1,7 +1,7 @@
 // Entry point: routes between create, view and delete based on the URL.
 import { ApiError, deletePaste } from './api';
 import { showCreate } from './views/create';
-import { showDeleteGate, showError, showLoading } from './views/gates';
+import { isSecureEnough, showDeleteGate, showError, showInsecure, showLoading } from './views/gates';
 import { confirmLeave, isGuardedUrl, restoreGuardedUrl } from './views/layout';
 import { showPaste } from './views/view';
 
@@ -25,7 +25,7 @@ async function removePaste(id: string, token: string): Promise<void> {
     history.replaceState(null, '', location.pathname);
     showError('deleted');
   } catch (err) {
-    showError('generic', { detail: err instanceof ApiError ? err.message : undefined, title: 'Could not delete the paste' });
+    showError('generic', { detail: err instanceof ApiError ? err.message : undefined, title: 'Could not delete the paste', retry: () => void removePaste(id, token) });
   }
 }
 
@@ -60,8 +60,8 @@ function route(): void {
   showCreate();
 }
 
-if (!window.isSecureContext || !crypto.subtle) {
-  showError('generic', { detail: 'Encryption needs a secure connection. Open this page over HTTPS.', title: 'HTTPS required' });
+if (!isSecureEnough()) {
+  showInsecure();
 } else {
   window.addEventListener('popstate', onNavigate);
   window.addEventListener('hashchange', onNavigate);

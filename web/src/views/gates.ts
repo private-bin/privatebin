@@ -156,6 +156,16 @@ export interface ErrorOptions {
   title?: string;
   /** Offers a "Try again" button instead of "Create a new paste". */
   retry?: () => void;
+  /** Leaves out the "Create a new paste" button. */
+  noCreate?: boolean;
+}
+
+export function isSecureEnough(): boolean {
+  return window.isSecureContext && !!crypto.subtle;
+}
+
+export function showInsecure(): void {
+  showError('generic', { detail: 'Encryption needs a secure connection. Open this page over HTTPS.', title: 'HTTPS required', noCreate: true });
 }
 
 export function showError(kind: ErrorKind, options: ErrorOptions = {}): void {
@@ -167,9 +177,11 @@ export function showError(kind: ErrorKind, options: ErrorOptions = {}): void {
     retry.addEventListener('click', options.retry);
     actions.push(retry);
   }
-  const create = h('button', { type: 'button', class: options.retry ? 'btn btn--lg' : 'btn btn--primary btn--lg btn--block' }, 'Create a new paste');
-  create.addEventListener('click', () => goHome());
-  actions.push(create);
+  if (!options.noCreate) {
+    const create = h('button', { type: 'button', class: options.retry ? 'btn btn--lg' : 'btn btn--primary btn--lg btn--block' }, 'Create a new paste');
+    create.addEventListener('click', () => goHome());
+    actions.push(create);
+  }
   const title = options.title ?? e.title;
   mountPage(
     h(

@@ -42,6 +42,11 @@ export function timeAgo(unixSeconds: number | undefined): string {
   return `${plural(n, unit)} ago`;
 }
 
+export function fullDate(unixSeconds: number | undefined): string | undefined {
+  if (!unixSeconds) return undefined;
+  return new Date(unixSeconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 export function expiresIn(ttlSeconds: number | undefined): string {
   if (!ttlSeconds || ttlSeconds <= 0) return 'Never expires';
   // Round up by 1% (at most an hour) so a fresh 1-week paste reads "1 week", not "6 days",

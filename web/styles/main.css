@@ -82,7 +82,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -280,7 +280,7 @@ button:disabled { cursor: not-allowed; }
 }
 .editor__text:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .editor__preview:focus-visible { outline-offset: -2px; }
-.editor__text::placeholder { color: var(--muted); opacity: 0.8; }
+.editor__text::placeholder { color: var(--muted); opacity: 1; }
 .editor__preview { min-height: 360px; padding: 20px 22px; }
 .editor__preview-empty { min-height: 320px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; }
 
@@ -298,7 +298,10 @@ button:disabled { cursor: not-allowed; }
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
 }
-.option--toggle { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.option--toggle { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 12px; cursor: pointer; }
+.option--disabled.option--toggle { cursor: default; }
+.size-note { margin: 0; padding: 8px 20px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--border); }
+.size-note--over { color: var(--danger); font-weight: 600; }
 .option--disabled { opacity: 0.7; }
 .option__hint { font-size: 13px; color: var(--muted); text-wrap: pretty; }
 
@@ -359,9 +362,11 @@ button:disabled { cursor: not-allowed; }
 .code__line::before {
   content: attr(data-line);
   flex: none; width: 52px; padding-right: 16px; text-align: right;
-  color: var(--muted); opacity: 0.7; user-select: none;
+  color: var(--muted); user-select: none;
 }
 .code__text { white-space: pre; padding-right: 24px; }
+.code--wrap { min-width: 0; }
+.code--wrap .code__text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 
 .markdown { padding: 8px 28px 12px; font-size: 15px; line-height: 1.7; background: var(--surface); }
 .markdown > :first-child { margin-top: 12px; }
@@ -451,6 +456,9 @@ button:disabled { cursor: not-allowed; }
   .segmented button { height: 40px; }
   .input-group .input { height: 44px; padding-right: 88px; }
   .input-group__btn { width: 40px; height: 38px; }
+  .btn--sm { height: 44px; padding: 0 14px; }
+  .editor__text, .editor__preview { min-height: 200px; }
+  .editor__preview-empty { min-height: 160px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

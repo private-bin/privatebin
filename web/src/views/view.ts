@@ -2,8 +2,8 @@
 import { ApiError, CommentRecord, PasteRecord, getPaste, postComment } from '../api';
 import { base58Decode } from '../base58';
 import { DecryptionError, base64ToBytes, decrypt, encryptComment } from '../crypto';
-import { clear, copyText, downloadBlob, h, prefersReducedMotion, toast } from '../dom';
-import { expiresIn, formatBytes, formatterLabel, timeAgo } from '../format';
+import { clear, copyText, downloadBlob, flashButton, h, prefersReducedMotion, toast } from '../dom';
+import { expiresIn, formatBytes, formatterLabel, fullDate, timeAgo } from '../format';
 import { icon } from '../icons';
 import { renderContent } from '../render';
 import { goHome } from './create';
@@ -62,7 +62,7 @@ export async function showPaste(id: string): Promise<void> {
   if (!key) return showError('badkey');
 
   const load = async () => {
-    showLoading('Decrypting…');
+    showLoading('Loading…');
     let paste: PasteRecord;
     try {
       paste = await getPaste(id);
@@ -75,6 +75,7 @@ export async function showPaste(id: string): Promise<void> {
     // The server has now deleted a burn-after-reading paste. Drop the `-` from the
     // fragment so a reload reports it as gone instead of offering to open it again.
     if (confirm) history.replaceState(history.state, '', `${location.pathname}${location.search}#${text}`);
+    showLoading('Decrypting…');
     await unlock(paste, key, '');
   };
 
@@ -171,15 +172,28 @@ async function renderPaste(paste: PasteRecord, key: Uint8Array, password: string
   const [, formatter, discussion, burn] = paste.adata;
   const attachments = attachmentsOf(message);
 
-  const action = (label: string, handler: () => void) => {
+  const action = (label: string, handler: (button: HTMLButtonElement) => void) => {
     const b = h('button', { type: 'button', class: 'btn btn--sm' }, label);
-    b.addEventListener('click', handler);
+    b.addEventListener('click', () => handler(b));
     return b;
   };
   const textBlob = () => new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const content = text ? h('section', { class: 'content', 'aria-label': 'Paste content' }, await renderContent(text, formatter)) : null;
+  const code = content?.querySelector<HTMLElement>('.code');
+  const wrap = code
+    ? action('Wrap lines', (b) => {
+        const on = code.classList.toggle('code--wrap');
+        b.setAttribute('aria-pressed', String(on));
+      })
+    : null;
+  wrap?.setAttribute('aria-pressed', 'false');
   const actions = text
     ? [
-        action('Copy', async () => toast((await copyText(text)) ? 'Copied to clipboard' : 'Copy failed')),
+        action('Copy', async (b) => {
+          const ok = await copyText(text);
+          flashButton(b, [ok ? 'Copied' : 'Copy failed'], ok ? 'Copied to clipboard' : 'Copy failed');
+        }),
+        wrap,
         action('Raw', () => {
           const url = URL.createObjectURL(textBlob());
           window.open(url, '_blank', 'noopener');
@@ -200,7 +214,7 @@ async function renderPaste(paste: PasteRecord, key: Uint8Array, password: string
   const addMeta = (value: string, title?: string) => {
     if (value) metaItems.push(h('li', { class: 'meta__item', title }, value));
   };
-  addMeta(paste.meta.created ? `Created ${timeAgo(paste.meta.created)}` : '');
+  addMeta(paste.meta.created ? `Created ${timeAgo(paste.meta.created)}` : '', fullDate(paste.meta.created));
   if (burn === 1) addMeta('Burn after reading', 'Deleted from the server when it was opened.');
   else {
     const ttl = paste.meta.time_to_live;
@@ -208,7 +222,6 @@ async function renderPaste(paste: PasteRecord, key: Uint8Array, password: string
   }
   addMeta(formatterLabel(formatter));
 
-  const content = text ? h('section', { class: 'content', 'aria-label': 'Paste content' }, await renderContent(text, formatter)) : null;
   const discussionSlot = h('div');
 
   mountPage(
@@ -339,7 +352,7 @@ function renderDiscussion(slot: HTMLElement, paste: PasteRecord, key: Uint8Array
         h(
           'div',
           { class: 'comment__body' },
-          h('div', { class: 'comment__head' }, h('span', { class: 'comment__name' }, name), h('span', { class: 'small muted' }, timeAgo(c.created))),
+          h('div', { class: 'comment__head' }, h('span', { class: 'comment__name' }, name), h('time', { class: 'small muted', title: fullDate(c.created) ?? null, datetime: c.created ? new Date(c.created * 1000).toISOString() : null }, timeAgo(c.created))),
           h('p', { class: 'comment__text' }, c.text),
           h('div', { class: 'row' }, reply),
         ),
@@ -416,7 +429,7 @@ function renderDiscussion(slot: HTMLElement, paste: PasteRecord, key: Uint8Array
         h('h2', { id: 'discussion-title', class: 'discussion__title' }, 'Discussion'),
         h('span', { class: 'small muted' }, `${comments.length} comment${comments.length === 1 ? '' : 's'} · encrypted with the same key`),
       ),
-      thread.length ? h('div', { class: 'card comments' }, thread) : null,
+      thread.length ? h('div', { class: 'card comments' }, thread) : h('p', { class: 'small muted discussion__empty' }, 'No comments yet. Start the discussion below.'),
       form,
     ),
   );

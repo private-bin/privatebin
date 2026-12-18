@@ -2,6 +2,7 @@
 import { h } from './dom';
 
 const MAX_HIGHLIGHT_BYTES = 256 * 1024;
+const MAX_MARKDOWN_CHARS = 1024 * 1024;
 
 export function renderPlain(text: string): HTMLElement {
   return h('div', { class: 'content__scroll' }, h('pre', { class: 'content__plain' }, text));
@@ -99,7 +100,7 @@ export async function renderMarkdown(text: string): Promise<HTMLElement> {
 
 export async function renderContent(text: string, formatter: string): Promise<HTMLElement> {
   if (formatter === 'syntaxhighlighting') return renderCode(text);
-  if (formatter === 'markdown') return renderMarkdown(text);
+  if (formatter === 'markdown') return text.length > MAX_MARKDOWN_CHARS ? renderPlain(text) : renderMarkdown(text);
   return renderPlain(text);
 }
 

@@ -60,7 +60,14 @@ export function showCreated(info: CreatedInfo): void {
   const qrToggle = h('button', { type: 'button', class: 'btn btn--lg', 'aria-pressed': 'false' }, icon('qr', 18, 1.8), 'Show QR code');
   qrToggle.addEventListener('click', async () => {
     const show = qrCard.hidden;
-    if (show && !qrSlot.firstChild) qrSlot.appendChild(await renderQr(info.shareUrl));
+    if (show && !qrSlot.firstChild) {
+      try {
+        qrSlot.appendChild(await renderQr(info.shareUrl));
+      } catch {
+        toast('Could not load the QR code. Check your connection and try again.');
+        return;
+      }
+    }
     qrCard.hidden = !show;
     qrToggle.setAttribute('aria-pressed', String(show));
     qrToggle.replaceChildren(icon('qr', 18, 1.8), show ? 'Hide QR code' : 'Show QR code');
@@ -119,6 +126,16 @@ export function showCreated(info: CreatedInfo): void {
       const ok = await copyText(info.password);
       flashButton(copyPassword, [icon(ok ? 'check' : 'copy', 16, 2), ok ? 'Copied' : 'Copy failed'], ok ? 'Password copied' : 'Copy failed');
     });
+    const secret = h('span', { class: 'secret-value' });
+    const reveal = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false' });
+    const setRevealed = (on: boolean) => {
+      secret.textContent = on ? info.password : '•'.repeat(Math.min(info.password.length, 16));
+      reveal.setAttribute('aria-pressed', String(on));
+      reveal.setAttribute('aria-label', on ? 'Hide password' : 'Show password');
+      reveal.replaceChildren(icon(on ? 'eyeOff' : 'eye', 16, 2), on ? 'Hide' : 'Show');
+    };
+    setRevealed(false);
+    reveal.addEventListener('click', () => setRevealed(reveal.getAttribute('aria-pressed') !== 'true'));
     passwordCard = h(
       'section',
       { class: 'card card--pad row row--between', 'aria-label': 'Password' },
@@ -126,10 +143,10 @@ export function showCreated(info: CreatedInfo): void {
         'div',
         { class: 'stack-xs flex-fill' },
         h('strong', null, 'Password'),
-        h('span', { class: 'secret-value' }, info.password),
+        secret,
         h('span', { class: 'small muted' }, 'Send it through a different channel than the link. It is not stored anywhere.'),
       ),
-      copyPassword,
+      h('div', { class: 'row' }, reveal, copyPassword),
     );
   }
 
