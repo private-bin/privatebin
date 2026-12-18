@@ -2,6 +2,7 @@
 import { ApiError, deletePaste } from './api';
 import { showCreate } from './views/create';
 import { showDeleteGate, showError, showLoading } from './views/gates';
+import { confirmLeave, isGuardedUrl, restoreGuardedUrl } from './views/layout';
 import { showPaste } from './views/view';
 
 const PASTE_ID = /^[a-f0-9]{16}$/;
@@ -26,6 +27,15 @@ async function removePaste(id: string, token: string): Promise<void> {
   } catch (err) {
     showError('generic', { detail: err instanceof ApiError ? err.message : undefined, title: 'Could not delete the paste' });
   }
+}
+
+function onNavigate(): void {
+  if (isGuardedUrl()) return;
+  if (!confirmLeave()) {
+    restoreGuardedUrl();
+    return;
+  }
+  route();
 }
 
 function route(): void {
@@ -53,7 +63,7 @@ function route(): void {
 if (!window.isSecureContext || !crypto.subtle) {
   showError('generic', { detail: 'Encryption needs a secure connection. Open this page over HTTPS.', title: 'HTTPS required' });
 } else {
-  window.addEventListener('popstate', route);
-  window.addEventListener('hashchange', route);
+  window.addEventListener('popstate', onNavigate);
+  window.addEventListener('hashchange', onNavigate);
   route();
 }

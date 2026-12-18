@@ -55,10 +55,43 @@ function themeButton(): HTMLButtonElement {
   return button;
 }
 
+type LeaveGuard = () => string | null;
+
+let leaveGuard: LeaveGuard | null = null;
+let guardedUrl = '';
+
+export function setLeaveGuard(guard: LeaveGuard | null): void {
+  leaveGuard = guard;
+  guardedUrl = location.href;
+}
+
+export function confirmLeave(): boolean {
+  const message = leaveGuard?.();
+  if (!message) return true;
+  if (!window.confirm(message)) return false;
+  leaveGuard = null;
+  return true;
+}
+
+export function isGuardedUrl(): boolean {
+  return leaveGuard !== null && location.href === guardedUrl;
+}
+
+export function restoreGuardedUrl(): void {
+  history.pushState(null, '', guardedUrl);
+}
+
+window.addEventListener('beforeunload', (event) => {
+  if (!leaveGuard?.()) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+
 function onHome(event: Event): void {
   const e = event as MouseEvent;
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
   event.preventDefault();
+  if (!confirmLeave()) return;
   goHome();
 }
 
@@ -73,6 +106,7 @@ export interface PageOptions {
 
 export function mountPage(content: Child | (Child | Child[])[], options: PageOptions = {}): void {
   const app = document.getElementById('app')!;
+  leaveGuard = null;
   const home = baseUrl();
   document.title = options.title ? `${options.title} – ${config.name}` : config.name;
 

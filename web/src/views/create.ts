@@ -8,7 +8,7 @@ import { formatBytes, formatMiB } from '../format';
 import { icon } from '../icons';
 import { renderContent } from '../render';
 import { showCreated } from './created';
-import { mountPage } from './layout';
+import { mountPage, setLeaveGuard } from './layout';
 
 export interface CreateInit {
   text?: string;
@@ -352,8 +352,10 @@ export function showCreate(init: CreateInit = {}): void {
       setFile(file);
     });
     textarea.addEventListener('paste', (e) => {
-      const file = e.clipboardData?.files?.[0];
-      if (file) {
+      const data = e.clipboardData;
+      const file = data?.files?.[0];
+      const richText = data?.types.includes('text/html') && data.getData('text/plain').trim() !== '';
+      if (file && !richText) {
         e.preventDefault();
         setFile(file);
       }
@@ -415,5 +417,6 @@ export function showCreate(init: CreateInit = {}): void {
       h('div', { class: 'row' }, h('span', { class: 'kbd hide-sm' }, isMac ? '⌘ + Enter' : 'Ctrl + Enter'), submit),
     ),
   ]);
+  setLeaveGuard(() => (textarea.value.trim() || state.file ? 'Discard this paste? What you wrote has not been saved.' : null));
   textarea.focus();
 }

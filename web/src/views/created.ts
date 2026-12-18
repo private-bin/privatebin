@@ -5,7 +5,7 @@ import { formatterLabel } from '../format';
 import { icon } from '../icons';
 import { renderQr } from '../render';
 import { showError } from './gates';
-import { mountPage } from './layout';
+import { mountPage, setLeaveGuard } from './layout';
 import { showPaste } from './view';
 
 export interface CreatedInfo {
@@ -37,9 +37,11 @@ function splitUrl(info: CreatedInfo): HTMLElement {
 }
 
 export function showCreated(info: CreatedInfo): void {
+  let saved = false;
   const copy = h('button', { type: 'button', class: 'btn btn--primary btn--lg' }, icon('copy', 18, 2), 'Copy link');
   copy.addEventListener('click', async () => {
     const ok = await copyText(info.shareUrl);
+    if (ok) saved = true;
     flashButton(copy, [icon(ok ? 'check' : 'copy', 18, 2), ok ? 'Copied' : 'Copy failed'], ok ? 'Link copied' : 'Copy failed');
   });
 
@@ -70,6 +72,7 @@ export function showCreated(info: CreatedInfo): void {
   const copyDelete = h('button', { type: 'button', class: 'btn' }, 'Copy');
   copyDelete.addEventListener('click', async () => {
     const ok = await copyText(info.deleteUrl);
+    if (ok) saved = true;
     flashButton(copyDelete, [ok ? 'Copied' : 'Copy failed'], ok ? 'Delete link copied' : 'Copy failed');
   });
 
@@ -199,10 +202,12 @@ export function showCreated(info: CreatedInfo): void {
         { class: 'stack-xs flex-fill' },
         h('strong', null, 'Delete link'),
         h('span', { class: 'small muted' }, 'Anyone with this link can delete the paste. Keep it to yourself.'),
+        h('span', { class: 'small' }, h('strong', null, 'Shown only once: '), 'once you leave this page, it cannot be displayed again.'),
         h('span', { class: 'small muted mono truncate' }, info.deleteUrl),
       ),
       h('div', { class: 'row' }, copyDelete, deleteNow),
     ),
   ], { title: 'Link ready' });
+  setLeaveGuard(() => (saved ? null : 'Leave without copying the link? The delete link will not be shown again.'));
   copy.focus();
 }

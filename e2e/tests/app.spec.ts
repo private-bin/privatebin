@@ -290,3 +290,88 @@ test('a cut-off key is rejected before the paste is fetched; a wrong key asks fo
   await expect(reader.getByRole('heading', { name: 'Enter the password' })).toBeVisible();
   await expect(reader.getByText('the link you opened is probably incomplete or altered')).toBeVisible();
 });
+
+test('the header link asks before discarding a draft', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#paste-text', 'unsaved draft');
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByRole('link', { name: 'New paste' }).click();
+  await expect(page.locator('#paste-text')).toHaveValue('unsaved draft');
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('link', { name: 'New paste' }).click();
+  await expect(page.locator('#paste-text')).toHaveValue('');
+});
+
+test('going back from an opened burn paste asks first and keeps the content', async ({ page, browser }) => {
+  const url = await createPaste(page, { text: 'only copy', burn: true });
+  const reader = await (await browser.newContext()).newPage();
+  await reader.goto('/');
+  await reader.goto(url);
+  await reader.getByRole('button', { name: 'Open and delete' }).click();
+  await expect(reader.locator('.content__plain')).toHaveText('only copy');
+  const asked = reader.waitForEvent('dialog').then(async (d) => {
+    const message = d.message();
+    await d.dismiss();
+    return message;
+  });
+  await reader.evaluate(() => history.pushState(null, '', '/'));
+  await reader.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
+  expect(await asked).toContain('gone for good');
+  await expect(reader.locator('.content__plain')).toHaveText('only copy');
+  expect(reader.url()).toBe(url.replace('#-', '#'));
+});
+
+test('closing the link-ready screen warns until a link is copied', async ({ page }) => {
+  await createPaste(page, { text: 'keep the link' });
+  await expect(page.getByText('Shown only once:')).toBeVisible();
+  const prompted = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const dialog = await prompted;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.accept();
+});
+
+test('copying the link lifts the leave warning', async ({ page }) => {
+  await createPaste(page, { text: 'copied' });
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  let prompted = false;
+  page.on('dialog', (d) => {
+    prompted = true;
+    void d.accept();
+  });
+  await page.getByRole('link', { name: 'New paste' }).click();
+  await expect(page.getByRole('heading', { name: 'New paste' })).toBeVisible();
+  expect(prompted).toBe(false);
+});
+
+test('pasting rich text with an image keeps the text; pasting only an image attaches it', async ({ page }) => {
+  await page.goto('/');
+  const paste = (withText: boolean) =>
+    page.evaluate((withText) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }));
+      if (withText) {
+        data.setData('text/plain', 'A1\tB1');
+        data.setData('text/html', '<table><tr><td>A1</td><td>B1</td></tr></table>');
+      }
+      const event = new ClipboardEvent('paste', { clipboardData: data, cancelable: true, bubbles: true });
+      document.querySelector('#paste-text')!.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, withText);
+  expect(await paste(true)).toBe(false);
+  await expect(page.locator('.dropzone__file')).toHaveCount(0);
+  expect(await paste(false)).toBe(true);
+  await expect(page.locator('.dropzone__file')).toContainText('image.png');
+});
+
+test('a comment submitted twice in a row is posted once', async ({ page }) => {
+  await createPaste(page, { text: 'no duplicates', discussion: true });
+  await page.getByRole('button', { name: 'Open paste' }).click();
+  await page.fill('#comment', 'just once');
+  await page.locator('#comment').press('Control+Enter');
+  await page.locator('#comment').press('Control+Enter');
+  await expect(page.locator('.comment__text', { hasText: 'just once' })).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.comment__text', { hasText: 'just once' })).toHaveCount(1);
+});

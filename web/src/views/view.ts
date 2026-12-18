@@ -8,7 +8,7 @@ import { icon } from '../icons';
 import { renderContent } from '../render';
 import { goHome } from './create';
 import { showBurnGate, showError, showLoading, showPasswordGate } from './gates';
-import { mountPage } from './layout';
+import { mountPage, setLeaveGuard } from './layout';
 
 interface PasteMessage {
   paste?: string;
@@ -35,6 +35,8 @@ function keyFromHash(): { text: string; confirm: boolean } {
   if (amp > -1) text = text.slice(0, amp);
   return { text, confirm };
 }
+
+const BURNED_LEAVE_MESSAGE = 'This paste has already been deleted from the server. If you leave, it is gone for good.';
 
 /** A 32-byte key is 43–44 base58 characters. Clients that drop leading zero bytes can make it
  *  a little shorter (one byte in 256 keys), but anything under 40 characters was cut off. */
@@ -86,7 +88,9 @@ async function unlock(paste: PasteRecord, key: Uint8Array, password: string): Pr
     await renderPaste(paste, key, password, message);
   } catch (err) {
     if (!(err instanceof DecryptionError)) throw err;
-    showPasswordGate({ wrong: password !== '', burned: paste.adata[3] === 1 }, (pw) => void unlock(paste, key, pw));
+    const burned = paste.adata[3] === 1;
+    showPasswordGate({ wrong: password !== '', burned }, (pw) => void unlock(paste, key, pw));
+    if (burned) setLeaveGuard(() => BURNED_LEAVE_MESSAGE);
   }
 }
 
@@ -225,6 +229,7 @@ async function renderPaste(paste: PasteRecord, key: Uint8Array, password: string
     ],
     { view: true, title: 'Paste' },
   );
+  if (burn === 1) setLeaveGuard(() => BURNED_LEAVE_MESSAGE);
 
   if (discussion === 1) await renderDiscussion(discussionSlot, paste, key, password);
 }
@@ -360,29 +365,51 @@ async function renderDiscussion(slot: HTMLElement, paste: PasteRecord, key: Uint
     }
   });
 
+  let busy = false;
+  const setBusy = (on: boolean) => {
+    busy = on;
+    if (on) post.setAttribute('aria-busy', 'true');
+    else post.removeAttribute('aria-busy');
+    post.textContent = on ? 'Posting…' : 'Post comment';
+  };
+  const showFormError = (message: string) => {
+    formError.replaceChildren(icon('info', 20), h('p', null, message));
+    formError.hidden = false;
+  };
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (busy) return;
     formError.hidden = true;
     const text = body.value;
     if (!text.trim()) return body.focus();
-    post.setAttribute('aria-busy', 'true');
+    setBusy(true);
+    let created: { id: string };
     try {
       const parentid = replyTo?.id ?? paste.id;
       const message: CommentMessage = { comment: text };
       if (nickname.value.trim()) message.nickname = nickname.value.trim();
       const { ct, adata } = await encryptComment(key, password, message, paste.id, parentid);
-      const created = await postComment({ v: 2, adata, ct, pasteid: paste.id, parentid });
+      created = await postComment({ v: 2, adata, ct, pasteid: paste.id, parentid });
+    } catch (err) {
+      setBusy(false);
+      showFormError(err instanceof ApiError ? err.message : 'Could not post the comment.');
+      return;
+    }
+    try {
       const fresh = await getPaste(paste.id);
       await renderDiscussion(slot, fresh, key, password, { highlight: created.id, nickname: nickname.value });
-      const posted = document.getElementById(`comment-${created.id}`);
-      posted?.focus({ preventScroll: true });
-      posted?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-      toast('Comment posted');
-    } catch (err) {
-      post.removeAttribute('aria-busy');
-      formError.replaceChildren(icon('info', 20), h('p', null, err instanceof ApiError ? err.message : 'Could not post the comment.'));
-      formError.hidden = false;
+    } catch {
+      body.value = '';
+      setReply(null);
+      setBusy(false);
+      showFormError('Your comment was posted, but the discussion could not be refreshed. Reload the page to see it.');
+      return;
     }
+    const posted = document.getElementById(`comment-${created.id}`);
+    posted?.focus({ preventScroll: true });
+    posted?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    toast('Comment posted');
   });
 
   clear(slot);
