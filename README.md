@@ -104,13 +104,16 @@ precedence over the file. Then apply the change with `docker compose up -d`.
 | `MAIN__MAX_COMMENTS` | `500` | Max comments per paste |
 | `EXPIRE__DEFAULT` | `1week` | Default expiration (the options are in `config.example.toml`) |
 | `TRAFFIC__LIMIT` | `10` | Seconds between two posts from one IP (0 = off) |
-| `TRAFFIC__TRUSTED_PROXIES` | `127.0.0.1/32,172.16.0.0/12` | Peers whose `X-Forwarded-For` is trusted |
+| `TRAFFIC__TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | Peers whose `X-Forwarded-For` is trusted (the compose file sets `172.16.0.0/12,127.0.0.1/32`) |
 | `STORAGE__BACKEND` | `sqlite` | `sqlite` or `filesystem` |
 | `PURGE__INTERVAL_SECS` | `300` | How often expired pastes are deleted (0 = only on access) |
 | `SERVER__SALT` | generated | Key for delete tokens; by default generated into `data/salt` |
 
-**Rate limiting behind a proxy.** The defaults trust Docker's bridge networks,
-because a proxy on the host reaches the container through the Docker gateway.
+**Rate limiting behind a proxy.** The binary trusts only loopback by default.
+The compose file also trusts Docker's bridge networks, because a proxy on the
+host reaches the container through the Docker gateway. If you run the image
+another way (`docker run`, Kubernetes), set `TRAFFIC__TRUSTED_PROXIES` to your
+proxy's address, or every user shares the proxy's rate limit.
 Anything that connects from a trusted network can set its own
 `X-Forwarded-For` and bypass the rate limit, so never publish the container
 port to other hosts, and on shared Docker hosts narrow the list to your compose

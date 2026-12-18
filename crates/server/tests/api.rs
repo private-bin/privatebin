@@ -464,6 +464,21 @@ async fn comment_limits(backend: StorageBackend) {
     );
 }
 
+async fn comment_iterations_capped_by_paste(backend: StorageBackend) {
+    let h = harness(backend, |_| {}).await;
+    let (id, _) = h.create(&paste("plaintext", 1, 0, "1day")).await;
+    let mut costly = comment(&id, &id, "eA==");
+    costly["adata"][2] = json!(1_000_000);
+    assert_error(&h.post(&costly).await, "Invalid data.");
+    let mut costly_bound = bound_comment(&id, &id, "eA==");
+    costly_bound["adata"][2] = json!(100_001);
+    assert_error(&h.post(&costly_bound).await, "Invalid data.");
+    let mut cheaper = bound_comment(&id, &id, "eA==");
+    cheaper["adata"][2] = json!(50_000);
+    assert_eq!(h.post(&cheaper).await["status"], 0);
+    assert_eq!(h.post(&comment(&id, &id, "eA==")).await["status"], 0);
+}
+
 async fn hostile_bodies(backend: StorageBackend) {
     let h = harness(backend, |_| {}).await;
     // PBKDF2 iteration counts outside the sane range would stall readers.
@@ -708,6 +723,7 @@ backend_tests!(
     discussion_disabled,
     size_limit,
     comment_limits,
+    comment_iterations_capped_by_paste,
     hostile_bodies,
     invalid_requests,
     rate_limit,

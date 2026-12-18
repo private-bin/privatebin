@@ -255,10 +255,12 @@ function avatarVariant(name: string): string {
 const MAX_COMMENT_PLAINTEXT = 1024 * 1024;
 
 async function decryptComments(paste: PasteRecord, key: Uint8Array, password: string): Promise<DecryptedComment[]> {
+  const pasteIterations = paste.adata[0][2];
   const results = await Promise.all(
     (paste.comments ?? []).map(async (c: CommentRecord): Promise<DecryptedComment | null> => {
       const adata = c.adata;
       if (!Array.isArray(adata) || typeof c.id !== 'string' || typeof c.parentid !== 'string') return null;
+      if (typeof adata[2] !== 'number' || adata[2] > pasteIterations) return null;
       // Comments created by current clients bind their position in the thread into the AAD.
       if (adata.length === 10 && (adata[8] !== paste.id || adata[9] !== c.parentid)) return null;
       try {

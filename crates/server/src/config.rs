@@ -187,7 +187,7 @@ impl Default for TrafficConfig {
             limit: 10,
             trusted_proxies: vec![
                 "127.0.0.1/32".parse().expect("valid CIDR"),
-                "172.16.0.0/12".parse().expect("valid CIDR"),
+                "::1/128".parse().expect("valid CIDR"),
             ],
         }
     }
@@ -357,7 +357,13 @@ mod tests {
         assert_eq!(c.server.bind.port(), 8080);
         assert_eq!(c.main.size_limit, 10_485_760);
         assert_eq!(c.expire.default, "1week");
-        assert_eq!(c.traffic.trusted_proxies.len(), 2);
+        assert_eq!(
+            c.traffic.trusted_proxies,
+            vec![
+                "127.0.0.1/32".parse::<IpNet>().unwrap(),
+                "::1/128".parse().unwrap()
+            ]
+        );
         let keys: Vec<_> = c.expire.ordered().into_iter().map(|(k, _)| k).collect();
         assert_eq!(
             keys,

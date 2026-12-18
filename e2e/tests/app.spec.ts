@@ -398,3 +398,27 @@ test('code pastes with too many lines fall back to plain text', async ({ page })
   await expect(page.locator('.content__plain')).toContainText('line 20000');
   await expect(page.locator('.code__line')).toHaveCount(0);
 });
+
+test('comments costlier to decrypt than the paste are skipped', async ({ page, browser }) => {
+  const url = await createPaste(page, { text: 'guarded', discussion: true });
+  const reader = await (await browser.newContext()).newPage();
+  await reader.route(/\?[0-9a-f]{16}$/, async (route) => {
+    if (route.request().resourceType() !== 'fetch') return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    body.comments = Array.from({ length: 50 }, (_, i) => ({
+      id: `${i}`.padStart(16, 'a'),
+      pasteid: body.id,
+      parentid: body.id,
+      v: 2,
+      adata: ['Vp3ZsxwpybbSyzRcEP8kHw==', 'w2NsFhOrA0s=', 1_000_000, 256, 128, 'aes', 'gcm', 'zlib'],
+      ct: 'q4n9WsqW0dk+6r7Y1A8h2Q==',
+      meta: { created: 1_700_000_000 },
+    }));
+    await route.fulfill({ response, json: body });
+  });
+  const started = Date.now();
+  await reader.goto(url);
+  await expect(reader.getByText('0 comments')).toBeVisible();
+  expect(Date.now() - started).toBeLessThan(5_000);
+});

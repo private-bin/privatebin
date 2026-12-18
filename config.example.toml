@@ -58,8 +58,10 @@ never = 0
 limit = 10
 # X-Forwarded-For is only honored for requests whose TCP peer is in one of
 # these networks (your reverse proxy). The right-most untrusted address in
-# the header is used as the client address.
-trusted_proxies = ["127.0.0.1/32", "172.16.0.0/12"]
+# the header is used as the client address. The default trusts loopback only;
+# a proxy on the Docker host reaches the container from the Docker bridge, so
+# add your compose network (docker-compose.yml sets 172.16.0.0/12).
+trusted_proxies = ["127.0.0.1/32", "::1/128"]
 
 [purge]
 # Seconds between two background purges of expired pastes. 0 disables it

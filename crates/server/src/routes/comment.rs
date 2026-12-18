@@ -41,6 +41,9 @@ pub async fn create(
     if !paste.discussion() || paste.burn_after_reading() {
         return Err(ApiError::InvalidData);
     }
+    if new.iterations() > paste.iterations() {
+        return Err(ApiError::InvalidData);
+    }
     let comments = state
         .storage
         .count_comments(&new.paste_id)

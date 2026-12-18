@@ -48,6 +48,10 @@ impl Paste {
     pub fn is_expired(&self, now: i64) -> bool {
         self.expire_at.is_some_and(|at| at <= now)
     }
+
+    pub fn iterations(&self) -> Option<u64> {
+        self.adata.get(0)?.get(2)?.as_u64()
+    }
 }
 
 fn flag(adata: &Value, index: usize) -> bool {
@@ -83,6 +87,12 @@ pub struct NewComment {
     pub ct: String,
     pub paste_id: String,
     pub parent_id: String,
+}
+
+impl NewComment {
+    pub fn iterations(&self) -> Option<u64> {
+        self.adata.get(2)?.as_u64()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
