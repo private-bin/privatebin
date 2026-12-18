@@ -39,10 +39,14 @@ const builds = [
 ];
 
 /** Rewrites the asset references in index.html to the hashed output names. */
+const PRELOAD_FONTS = /\/fonts\/(inter|jetbrains-mono)-latin-wght-normal-[A-Z0-9]+\.woff2$/;
+
 function writeIndex(results) {
   const names = {};
+  const fonts = [];
   for (const result of results) {
     for (const [file, output] of Object.entries(result.metafile.outputs)) {
+      if (PRELOAD_FONTS.test(file)) fonts.push(`/assets/fonts/${basename(file)}`);
       if (!output.entryPoint) continue;
       const source = basename(output.entryPoint).replace(/\.(ts|css)$/, '');
       const key = source === 'main' && file.endsWith('.css') ? 'style' : source === 'main' ? 'app' : source;
@@ -51,7 +55,10 @@ function writeIndex(results) {
   }
   // Subresource Integrity for the entry assets referenced from index.html.
   const sri = (name) => `sha384-${createHash('sha384').update(readFileSync(`dist/assets/${name}`)).digest('base64')}`;
+  if (fonts.length !== 2) throw new Error(`expected 2 fonts to preload, found ${fonts.length}`);
+  const preload = fonts.map((href) => `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>`).join('\n  ');
   const html = readFileSync('index.html', 'utf8')
+    .replace('<link rel="stylesheet"', `${preload}\n  <link rel="stylesheet"`)
     .replace('src="/assets/theme.js"', `src="/assets/${names.theme}" integrity="${sri(names.theme)}"`)
     .replace('href="/assets/style.css"', `href="/assets/${names.style}" integrity="${sri(names.style)}"`)
     .replace('src="/assets/app.js"', `src="/assets/${names.app}" integrity="${sri(names.app)}"`);

@@ -8,7 +8,7 @@ import { icon } from '../icons';
 import { renderContent } from '../render';
 import { goHome } from './create';
 import { showBurnGate, showError, showLoading, showPasswordGate } from './gates';
-import { mountPage, setLeaveGuard } from './layout';
+import { mountPage, onLeave, setLeaveGuard } from './layout';
 
 interface PasteMessage {
   paste?: string;
@@ -128,10 +128,11 @@ function cleanFileName(name: string): string {
  *  of type text/html or image/svg+xml would run the paste author's script when opened in a tab. */
 const PREVIEWABLE = /^(image\/(png|jpe?g|gif|webp|avif|bmp)|video\/(mp4|webm|ogg)|audio\/(mpeg|ogg|wav|webm|mp4))$/;
 
-function renderAttachment(att: Attachment): HTMLElement {
+function renderAttachment(att: Attachment, urls: string[]): HTMLElement {
   const type = att.blob.type;
   const safe = PREVIEWABLE.test(type) ? att.blob : new Blob([att.blob], { type: 'application/octet-stream' });
   const url = URL.createObjectURL(safe);
+  urls.push(url);
   const kind = type.startsWith('image/') ? 'image' : 'file';
   const download = h('a', { href: url, download: att.name, class: 'btn btn--sm' }, icon('download', 16, 2), 'Download');
   let preview: HTMLElement | null = null;
@@ -223,6 +224,7 @@ async function renderPaste(paste: PasteRecord, key: Uint8Array, password: string
   addMeta(formatterLabel(formatter));
 
   const discussionSlot = h('div');
+  const attachmentUrls: string[] = [];
 
   mountPage(
     [
@@ -237,12 +239,13 @@ async function renderPaste(paste: PasteRecord, key: Uint8Array, password: string
           )
         : null,
       content,
-      attachments.map(renderAttachment),
+      attachments.map((att) => renderAttachment(att, attachmentUrls)),
       discussion === 1 ? discussionSlot : null,
     ],
     { view: true, title: 'Paste' },
   );
   if (burn === 1) setLeaveGuard(() => BURNED_LEAVE_MESSAGE);
+  onLeave(() => attachmentUrls.forEach((url) => URL.revokeObjectURL(url)));
 
   if (discussion === 1) renderDiscussion(discussionSlot, paste, key, password, await decryptComments(paste, key, password));
 }

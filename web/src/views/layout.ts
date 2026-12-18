@@ -104,9 +104,18 @@ export interface PageOptions {
   title?: string;
 }
 
+let teardowns: (() => void)[] = [];
+
+export function onLeave(teardown: () => void): void {
+  teardowns.push(teardown);
+}
+
 export function mountPage(content: Child | (Child | Child[])[], options: PageOptions = {}): void {
   const app = document.getElementById('app')!;
   leaveGuard = null;
+  const pending = teardowns;
+  teardowns = [];
+  pending.forEach((teardown) => teardown());
   const home = baseUrl();
   document.title = options.title ? `${options.title} – ${config.name}` : config.name;
 

@@ -486,3 +486,37 @@ test('a large attachment shows how much of the limit it uses', async ({ page }) 
   await page.setInputFiles('input[type=file]', { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(6 * 1024 * 1024) });
   await expect(page.locator('.size-note')).toContainText('of 10 MiB before compression');
 });
+
+test('attachment object URLs are released when the paste is left', async ({ page, problems }) => {
+  const url = await createPaste(page, { text: 'with image', file: tinyPng });
+  await page.goto('about:blank');
+  await page.goto(url);
+  const src = (await page.locator('.attachment__preview img').getAttribute('src'))!;
+  const loads = () =>
+    page.evaluate(
+      (u) =>
+        new Promise<boolean>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(true);
+          img.onerror = () => resolve(false);
+          img.src = u;
+        }),
+      src,
+    );
+  expect(await loads()).toBe(true);
+  await page.getByRole('link', { name: 'New paste' }).click();
+  await expect(page.getByRole('heading', { name: 'New paste' })).toBeVisible();
+  expect(await loads()).toBe(false);
+  const revoked = problems.findIndex((p) => p.includes('ERR_FILE_NOT_FOUND'));
+  expect(revoked).toBeGreaterThan(-1);
+  problems.splice(revoked, 1);
+});
+
+test('the main fonts are preloaded', async ({ page, request }) => {
+  const html = await (await request.get('/')).text();
+  const hrefs = [...html.matchAll(/<link rel="preload" href="([^"]+\.woff2)" as="font" type="font\/woff2" crossorigin>/g)].map((m) => m[1]);
+  expect(hrefs).toHaveLength(2);
+  for (const href of hrefs) expect((await request.get(href)).status()).toBe(200);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => document.fonts.check('16px "Inter Variable"'))).toBe(true);
+});
