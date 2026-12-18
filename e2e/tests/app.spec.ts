@@ -375,3 +375,26 @@ test('a comment submitted twice in a row is posted once', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.comment__text', { hasText: 'just once' })).toHaveCount(1);
 });
+
+test('large code pastes are numbered in chunks and still highlighted', async ({ page }) => {
+  const lines = Array.from({ length: 1234 }, (_, i) => `const value${i} = compute(${i}, "text");`);
+  await createPaste(page, { text: lines.join('\n'), format: 'Code' });
+  await page.getByRole('button', { name: 'Open paste' }).click();
+  await expect(page.locator('.code__chunk')).toHaveCount(3);
+  await expect(page.locator('.code__line')).toHaveCount(1234);
+  await expect(page.locator('.code__line').last()).toHaveAttribute('data-line', '1234');
+  await expect(page.locator('.code__line').nth(500)).toHaveAttribute('data-line', '501');
+  await expect(page.locator('.code [class^=hljs]').first()).toBeVisible();
+});
+
+test('code pastes with too many lines fall back to plain text', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#paste-text').evaluate((el: HTMLTextAreaElement) => {
+    el.value = Array.from({ length: 20_001 }, (_, i) => `line ${i}`).join('\n');
+  });
+  await page.getByRole('radio', { name: 'Code' }).click();
+  await page.getByRole('button', { name: /Encrypt & create link/ }).click();
+  await page.getByRole('button', { name: 'Open paste' }).click();
+  await expect(page.locator('.content__plain')).toContainText('line 20000');
+  await expect(page.locator('.code__line')).toHaveCount(0);
+});

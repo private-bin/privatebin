@@ -32,21 +32,41 @@ function splitHighlighted(html: string): string[] {
   return lines;
 }
 
+const DETECT_SAMPLE_CHARS = 8 * 1024;
+const MAX_NUMBERED_LINES = 20_000;
+const LINES_PER_CHUNK = 500;
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function detectionSample(text: string): string {
+  if (text.length <= DETECT_SAMPLE_CHARS) return text;
+  const cut = text.lastIndexOf('\n', DETECT_SAMPLE_CHARS);
+  return text.slice(0, cut > 0 ? cut : DETECT_SAMPLE_CHARS);
+}
+
+async function highlightLines(text: string): Promise<string[]> {
+  const [{ default: hljs }, { default: DOMPurify }] = await Promise.all([import('highlight.js/lib/common'), import('dompurify')]);
+  const language = hljs.highlightAuto(detectionSample(text)).language;
+  if (!language) return text.split('\n').map(escapeHtml);
+  const html = hljs.highlight(text, { language, ignoreIllegals: true }).value;
+  return splitHighlighted(DOMPurify.sanitize(html, { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] }));
+}
+
 export async function renderCode(source: string): Promise<HTMLElement> {
   const text = source.replace(/\r?\n$/, '');
+  const lineCount = text.split('\n', MAX_NUMBERED_LINES + 1).length;
+  if (lineCount > MAX_NUMBERED_LINES) return renderPlain(text);
+  const lines = new Blob([text]).size <= MAX_HIGHLIGHT_BYTES ? await highlightLines(text) : text.split('\n').map(escapeHtml);
   const code = h('div', { class: 'code' });
-  let lines: string[];
-  if (new Blob([text]).size <= MAX_HIGHLIGHT_BYTES) {
-    const [{ default: hljs }, { default: DOMPurify }] = await Promise.all([import('highlight.js/lib/common'), import('dompurify')]);
-    const html = hljs.highlightAuto(text).value;
-    lines = splitHighlighted(html).map((line) => DOMPurify.sanitize(line, { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] }));
-  } else {
-    lines = text.split('\n').map((line) => line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
-  }
-  for (const line of lines) {
-    const span = h('span', { class: 'code__text' });
-    span.innerHTML = line || ' ';
-    code.appendChild(h('div', { class: 'code__line' }, span));
+  for (let start = 0; start < lines.length; start += LINES_PER_CHUNK) {
+    const chunk = h('div', { class: 'code__chunk' });
+    chunk.innerHTML = lines
+      .slice(start, start + LINES_PER_CHUNK)
+      .map((line, i) => `<div class="code__line" data-line="${start + i + 1}"><span class="code__text">${line || ' '}</span></div>`)
+      .join('');
+    code.appendChild(chunk);
   }
   return h('div', { class: 'content__scroll' }, code);
 }
