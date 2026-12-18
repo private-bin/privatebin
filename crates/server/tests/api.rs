@@ -478,6 +478,40 @@ async fn comment_limits(backend: StorageBackend) {
     );
 }
 
+async fn comment_limit_holds_under_concurrency(backend: StorageBackend) {
+    let h = Arc::new(harness(backend, |c| c.main.max_comments = 3).await);
+    let (id, _) = h.create(&paste("plaintext", 1, 0, "1day")).await;
+    let tasks: Vec<_> = (0..20)
+        .map(|_| {
+            let h = h.clone();
+            let id = id.clone();
+            tokio::spawn(async move { h.post(&comment(&id, &id, "eA==")).await["status"] == 0 })
+        })
+        .collect();
+    let mut accepted = 0;
+    for task in tasks {
+        if task.await.unwrap() {
+            accepted += 1;
+        }
+    }
+    assert_eq!(accepted, 3);
+    assert_eq!(
+        h.get_json(&id).await["comments"].as_array().unwrap().len(),
+        3
+    );
+}
+
+async fn purge_removes_more_than_one_batch(backend: StorageBackend) {
+    let h = harness(backend, |_| {}).await;
+    for _ in 0..1201 {
+        h.create(&paste("plaintext", 0, 0, "5min")).await;
+    }
+    let (kept, _) = h.create(&paste("plaintext", 0, 0, "1week")).await;
+    h.advance(301);
+    assert_eq!(purge::run_once(&h.state).await, 1201);
+    assert_eq!(h.get_json(&kept).await["status"], 0);
+}
+
 async fn comment_iterations_capped_by_paste(backend: StorageBackend) {
     let h = harness(backend, |_| {}).await;
     let (id, _) = h.create(&paste("plaintext", 1, 0, "1day")).await;
@@ -738,6 +772,8 @@ backend_tests!(
     size_limit,
     comment_limits,
     comment_iterations_capped_by_paste,
+    comment_limit_holds_under_concurrency,
+    purge_removes_more_than_one_batch,
     hostile_bodies,
     invalid_requests,
     rate_limit,

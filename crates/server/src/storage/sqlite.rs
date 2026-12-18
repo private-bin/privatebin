@@ -27,6 +27,10 @@ impl From<sqlx::migrate::MigrateError> for StorageError {
     }
 }
 
+/// Expired pastes deleted per transaction, so a large purge never holds the
+/// write lock long enough to time out concurrent writers.
+const PURGE_BATCH: i64 = 500;
+
 /// SQLite backend (WAL mode). Schema lives in `migrations/`.
 pub struct SqliteStorage {
     pool: SqlitePool,
@@ -184,28 +188,26 @@ impl Storage for SqliteStorage {
         Ok(result.rows_affected() > 0)
     }
 
-    async fn create_comment(&self, comment: &Comment) -> StorageResult<()> {
+    async fn create_comment(&self, comment: &Comment, max_comments: u64) -> StorageResult<()> {
         let data = serde_json::to_vec(&EnvelopeRef::new(&comment.adata, &comment.ct))?;
-        sqlx::query(
+        let result = sqlx::query(
             "INSERT INTO comments (id, paste_id, parent_id, data, created_at) \
-             VALUES (?, ?, ?, ?, ?)",
+             SELECT ?, ?, ?, ?, ? \
+             WHERE (SELECT COUNT(*) FROM comments WHERE paste_id = ?) < ?",
         )
         .bind(&comment.id)
         .bind(&comment.paste_id)
         .bind(&comment.parent_id)
         .bind(data)
         .bind(comment.created)
+        .bind(&comment.paste_id)
+        .bind(i64::try_from(max_comments).unwrap_or(i64::MAX))
         .execute(&self.pool)
         .await?;
+        if result.rows_affected() == 0 {
+            return Err(StorageError::Full);
+        }
         Ok(())
-    }
-
-    async fn count_comments(&self, paste_id: &str) -> StorageResult<u64> {
-        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM comments WHERE paste_id = ?")
-            .bind(paste_id)
-            .fetch_one(&self.pool)
-            .await?;
-        Ok(u64::try_from(count).unwrap_or_default())
     }
 
     async fn comment_exists(&self, paste_id: &str, comment_id: &str) -> StorageResult<bool> {
@@ -218,12 +220,22 @@ impl Storage for SqliteStorage {
     }
 
     async fn purge_expired(&self, now: i64) -> StorageResult<u64> {
-        let result =
-            sqlx::query("DELETE FROM pastes WHERE expire_at IS NOT NULL AND expire_at <= ?")
-                .bind(now)
-                .execute(&self.pool)
-                .await?;
-        Ok(result.rows_affected())
+        let mut purged = 0;
+        loop {
+            let deleted = sqlx::query(
+                "DELETE FROM pastes WHERE id IN (SELECT id FROM pastes \
+                 WHERE expire_at IS NOT NULL AND expire_at <= ? LIMIT ?)",
+            )
+            .bind(now)
+            .bind(PURGE_BATCH)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+            purged += deleted;
+            if deleted < PURGE_BATCH as u64 {
+                return Ok(purged);
+            }
+        }
     }
 }
 

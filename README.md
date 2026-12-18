@@ -121,7 +121,10 @@ network's gateway.
 
 The server also limits what one client can cost: headers must arrive within
 30 s, a request must finish within 60 s, at most 16 API requests run at once,
-and only the known JSON fields are parsed.
+and only the known JSON fields are parsed. A request holds one of those 16
+slots while its body arrives, so keep request buffering on in the proxy
+(nginx does this by default) instead of exposing the server directly: a few
+clients sending bodies very slowly could otherwise occupy every slot.
 
 ## Operations
 

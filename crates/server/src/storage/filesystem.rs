@@ -28,6 +28,8 @@ const STALE_TMP_AGE: Duration = Duration::from_secs(3600);
 
 pub struct FilesystemStorage {
     root: PathBuf,
+    /// Serializes comment creation so the comment limit holds within this process.
+    comment_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -74,6 +76,7 @@ impl FilesystemStorage {
         tokio::fs::create_dir_all(root).await?;
         Ok(Self {
             root: root.to_owned(),
+            comment_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -89,6 +92,26 @@ impl FilesystemStorage {
 
     fn discussion_dir(&self, id: &str) -> PathBuf {
         self.shard_dir(id).join(format!("{id}{DISCUSSION_EXT}"))
+    }
+
+    async fn count_comments(&self, paste_id: &str) -> StorageResult<u64> {
+        let mut entries = match tokio::fs::read_dir(self.discussion_dir(paste_id)).await {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e.into()),
+        };
+        let mut count = 0;
+        while let Some(entry) = entries.next_entry().await? {
+            if entry
+                .file_name()
+                .to_str()
+                .and_then(parse_comment_name)
+                .is_some()
+            {
+                count += 1;
+            }
+        }
+        Ok(count)
     }
 
     async fn read_paste_file(path: &Path, id: &str) -> StorageResult<Option<Paste>> {
@@ -236,7 +259,11 @@ impl Storage for FilesystemStorage {
         Ok(existed)
     }
 
-    async fn create_comment(&self, comment: &Comment) -> StorageResult<()> {
+    async fn create_comment(&self, comment: &Comment, max_comments: u64) -> StorageResult<()> {
+        let _guard = self.comment_lock.lock().await;
+        if self.count_comments(&comment.paste_id).await? >= max_comments {
+            return Err(StorageError::Full);
+        }
         if self.comment_exists(&comment.paste_id, &comment.id).await? {
             return Err(StorageError::AlreadyExists);
         }
@@ -250,26 +277,6 @@ impl Storage for FilesystemStorage {
             .discussion_dir(&comment.paste_id)
             .join(format!("{}.{}{PASTE_EXT}", comment.id, comment.parent_id));
         write_new(&path, &serde_json::to_vec(&record)?).await
-    }
-
-    async fn count_comments(&self, paste_id: &str) -> StorageResult<u64> {
-        let mut entries = match tokio::fs::read_dir(self.discussion_dir(paste_id)).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
-            Err(e) => return Err(e.into()),
-        };
-        let mut count = 0;
-        while let Some(entry) = entries.next_entry().await? {
-            if entry
-                .file_name()
-                .to_str()
-                .and_then(parse_comment_name)
-                .is_some()
-            {
-                count += 1;
-            }
-        }
-        Ok(count)
     }
 
     async fn comment_exists(&self, paste_id: &str, comment_id: &str) -> StorageResult<bool> {

@@ -44,14 +44,6 @@ pub async fn create(
     if new.iterations() > paste.iterations() {
         return Err(ApiError::InvalidData);
     }
-    let comments = state
-        .storage
-        .count_comments(&new.paste_id)
-        .await
-        .map_err(storage_error)?;
-    if comments >= state.config.main.max_comments {
-        return Err(ApiError::TooManyComments);
-    }
     if new.parent_id != new.paste_id
         && !state
             .storage
@@ -72,7 +64,11 @@ pub async fn create(
     };
     for _ in 0..ID_ATTEMPTS {
         comment.id = generate_id();
-        match state.storage.create_comment(&comment).await {
+        match state
+            .storage
+            .create_comment(&comment, state.config.main.max_comments)
+            .await
+        {
             Ok(()) => {
                 tracing::debug!("comment created");
                 return Ok(json!({
@@ -82,6 +78,7 @@ pub async fn create(
                 }));
             }
             Err(StorageError::AlreadyExists) => continue,
+            Err(StorageError::Full) => return Err(ApiError::TooManyComments),
             Err(e) => return Err(storage_error(e)),
         }
     }

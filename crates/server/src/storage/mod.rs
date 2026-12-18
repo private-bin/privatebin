@@ -19,6 +19,8 @@ use crate::model::{Comment, Paste, PasteHeader};
 pub enum StorageError {
     /// A paste or comment with the same identifier already exists.
     AlreadyExists,
+    /// The paste already holds the maximum number of comments.
+    Full,
     /// Any backend failure (I/O, database, corrupt record).
     Backend(String),
 }
@@ -27,6 +29,7 @@ impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::AlreadyExists => f.write_str("record already exists"),
+            Self::Full => f.write_str("comment limit reached"),
             Self::Backend(msg) => write!(f, "storage backend error: {msg}"),
         }
     }
@@ -65,11 +68,10 @@ pub trait Storage: Send + Sync + 'static {
     /// Deletes a paste and its comments. Returns whether it existed.
     async fn delete_paste(&self, id: &str) -> StorageResult<bool>;
 
-    /// Stores a new comment; fails with [`StorageError::AlreadyExists`] if the id is taken.
-    async fn create_comment(&self, comment: &Comment) -> StorageResult<()>;
-
-    /// Number of comments stored for paste `paste_id`.
-    async fn count_comments(&self, paste_id: &str) -> StorageResult<u64>;
+    /// Stores a new comment unless the paste already holds `max_comments`
+    /// ([`StorageError::Full`]); the check and the insert are atomic. Fails
+    /// with [`StorageError::AlreadyExists`] if the id is taken.
+    async fn create_comment(&self, comment: &Comment, max_comments: u64) -> StorageResult<()>;
 
     /// Whether `comment_id` is a comment of paste `paste_id`.
     async fn comment_exists(&self, paste_id: &str, comment_id: &str) -> StorageResult<bool>;

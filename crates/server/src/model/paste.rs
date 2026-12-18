@@ -211,7 +211,7 @@ fn take_ct(body: &mut Map<String, Value>, limits: ValidationLimits) -> Result<St
     if ct.len() as u64 > limits.size_limit {
         return Err(ApiError::TooLarge(limits.size_limit));
     }
-    if ct.is_empty() || B64.decode(&ct).is_err() {
+    if ct.is_empty() || !is_base64(&ct) {
         return Err(ApiError::InvalidData);
     }
     Ok(ct)
@@ -288,6 +288,22 @@ fn check_cipher_slice(params: &[Value]) -> Result<(), ApiError> {
     }
 }
 
+/// Same acceptance as `B64.decode`, without allocating the decoded bytes:
+/// base64 decodes in independent 4-character groups, so fixed-size chunks
+/// are checked one after the other into a stack buffer.
+fn is_base64(s: &str) -> bool {
+    const CHUNK: usize = 4096;
+    let mut buf = [0u8; CHUNK / 4 * 3];
+    let mut chunks = s.as_bytes().chunks(CHUNK).peekable();
+    while let Some(chunk) = chunks.next() {
+        let last = chunks.peek().is_none();
+        if (!last && chunk.contains(&b'=')) || B64.decode_slice(chunk, &mut buf).is_err() {
+            return false;
+        }
+    }
+    true
+}
+
 fn base64_len_within(s: &str, max: usize) -> bool {
     B64.decode(s)
         .is_ok_and(|bytes| !bytes.is_empty() && bytes.len() <= max)
@@ -322,6 +338,28 @@ mod tests {
     fn with(mut body: Value, pointer: &str, value: Value) -> Value {
         *body.pointer_mut(pointer).unwrap() = value;
         body
+    }
+
+    #[test]
+    fn chunked_base64_check_matches_decoding() {
+        let long = "QUJD".repeat(1500);
+        let cases = [
+            "eA==".to_owned(),
+            "eA".to_owned(),
+            "eA=".to_owned(),
+            "e".to_owned(),
+            "e===".to_owned(),
+            "eB==".to_owned(),
+            "a b=".to_owned(),
+            long.clone(),
+            format!("{long}eA=="),
+            format!("{long}e"),
+            format!("{}eA==QUJD", "QUJD".repeat(1023)),
+            format!("{}*QUJD", "QUJD".repeat(1200)),
+        ];
+        for case in cases {
+            assert_eq!(is_base64(&case), B64.decode(&case).is_ok(), "{case:.20}…");
+        }
     }
 
     #[test]

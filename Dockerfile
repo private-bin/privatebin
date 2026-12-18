@@ -2,7 +2,7 @@
 
 # --- Frontend -----------------------------------------------------------------
 # Platform-independent output: always build on the native platform, even for multi-arch images.
-FROM --platform=$BUILDPLATFORM node:26-alpine3.24 AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -10,7 +10,7 @@ COPY web/ ./
 RUN npm run build
 
 # --- Rust toolchain + cargo-chef ----------------------------------------------
-FROM rust:1-alpine3.24 AS chef
+FROM rust:1-alpine3.24@sha256:32e43b6a08f287871bc66c9ef95d5e0f6cb5e0db05a6aad97f35c3fea831a0e7 AS chef
 RUN apk add --no-cache musl-dev \
  && cargo install cargo-chef --locked
 WORKDIR /src
@@ -37,7 +37,7 @@ RUN PRIVATEBIN_VERSION="$VERSION" cargo build --release --locked --bin privatebi
  && chown 65532:65532 /data
 
 # --- Runtime --------------------------------------------------------------------
-FROM gcr.io/distroless/static-debian13:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=builder /privatebin /privatebin
 # Owned by the nonroot user so a fresh named volume mounted here is writable.
 COPY --from=builder --chown=65532:65532 /data /data
